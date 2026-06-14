@@ -139,6 +139,93 @@ type PortableHistoryMessage = {
   content: string
 }
 
+type BrainRouteTrace = {
+  gateway: string
+  selected_brain: string
+  route_type: string
+  skill_bundle: string
+  risk: string
+  route_reason: string
+  confidence: number | null
+  source: string
+  status: 'LIVE' | 'ROUTE_NOT_EXPOSED'
+  worker_lane: string | null
+  message_id: string | null
+  session_id: string
+  timestamp: string
+  model_bypassed?: boolean
+}
+
+function BrainRoutePanel({ trace }: { trace: BrainRouteTrace }) {
+  const confidence =
+    typeof trace.confidence === 'number'
+      ? `${Math.round(trace.confidence * 100)}%`
+      : 'not exposed'
+  const statusTone =
+    trace.status === 'LIVE'
+      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'
+      : 'border-amber-500/40 bg-amber-500/10 text-amber-100'
+
+  return (
+    <div className="mx-auto mb-3 w-full max-w-5xl px-4">
+      <div className={`rounded-xl border p-3 text-xs shadow-sm ${statusTone}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] opacity-80">
+            Brain Route
+          </span>
+          <span className="rounded-full border border-current/25 px-2 py-0.5 font-semibold">
+            {trace.status}
+          </span>
+          <span className="font-semibold">
+            {trace.selected_brain || 'unknown'}
+          </span>
+        </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <div className="opacity-65">Gateway</div>
+            <div className="font-medium">{trace.gateway || 'unknown'}</div>
+          </div>
+          <div>
+            <div className="opacity-65">Route type</div>
+            <div className="font-medium">{trace.route_type || 'unknown'}</div>
+          </div>
+          <div>
+            <div className="opacity-65">Skill / bundle</div>
+            <div className="font-medium">{trace.skill_bundle || 'unknown'}</div>
+          </div>
+          <div>
+            <div className="opacity-65">Risk / confidence</div>
+            <div className="font-medium">
+              {trace.risk || 'UNKNOWN'} / {confidence}
+            </div>
+          </div>
+          <div>
+            <div className="opacity-65">Source / proof</div>
+            <div className="font-medium">{trace.source || 'not_exposed'}</div>
+          </div>
+          <div>
+            <div className="opacity-65">Worker</div>
+            <div className="font-medium">{trace.worker_lane || 'none'}</div>
+          </div>
+          <div>
+            <div className="opacity-65">Session</div>
+            <div className="truncate font-medium">{trace.session_id || 'main'}</div>
+          </div>
+          <div>
+            <div className="opacity-65">Last updated</div>
+            <div className="font-medium">
+              {trace.timestamp
+                ? new Date(trace.timestamp).toLocaleTimeString()
+                : 'unknown'}
+            </div>
+          </div>
+        </div>
+        <div className="mt-2 leading-relaxed opacity-85">{trace.route_reason}</div>
+      </div>
+    </div>
+  )
+}
+
 function normalizeMimeType(value: unknown): string {
   if (typeof value !== 'string') return ''
   return value.trim().toLowerCase()
@@ -1029,6 +1116,26 @@ export function ChatScreen({
     retry: false,
   })
 
+  const brainRouteSessionId =
+    resolvedSessionKey || activeFriendlyId || activeCanonicalKey || 'main'
+  const brainRouteQuery = useQuery({
+    queryKey: ['hermes', 'brain-route', brainRouteSessionId],
+    queryFn: async () => {
+      try {
+        const res = await fetch(
+          `/api/route-trace?session_id=${encodeURIComponent(brainRouteSessionId)}`,
+        )
+        if (!res.ok) return null
+        return (await res.json()) as BrainRouteTrace
+      } catch {
+        return null
+      }
+    },
+    enabled: Boolean(brainRouteSessionId),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+
   // Fetch the configured reasoning effort so the Chat Controls default matches
   // what Hermes actually uses instead of hardcoding 'low'.
   const reasoningEffortQuery = useQuery({
@@ -1059,6 +1166,23 @@ export function ChatScreen({
 
   const gatewayModel = currentModelQuery.data || ''
   const currentModel = _localModelOverride || gatewayModel
+  const brainRouteTrace =
+    brainRouteQuery.data || {
+      gateway: gatewayModel || 'hermes-agent',
+      selected_brain: 'unknown',
+      route_type: 'gateway',
+      skill_bundle: 'unknown',
+      risk: 'UNKNOWN',
+      route_reason:
+        'Route metadata is not exposed yet. Hermes can answer through the gateway, but this UI will not guess Grok, GPT, Qwen, Claude, or Kimi without proof.',
+      confidence: null,
+      source: 'not_exposed',
+      status: 'ROUTE_NOT_EXPOSED',
+      worker_lane: 'codex_worker_if_routed',
+      message_id: null,
+      session_id: brainRouteSessionId,
+      timestamp: new Date().toISOString(),
+    } satisfies BrainRouteTrace
 
   // Ref so sendMessage can always read latest thinkingLevel without being in deps
   const thinkingLevelRef = useRef<ThinkingLevel>(thinkingLevel)
@@ -2849,6 +2973,8 @@ export function ChatScreen({
               }
             />
           )}
+
+          {hideUi ? null : <BrainRoutePanel trace={brainRouteTrace} />}
 
           {hideUi ? null : (
             <ChatMessageList

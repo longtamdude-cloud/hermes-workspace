@@ -36,6 +36,11 @@ import {
   collectSyntheticLiveToolEvents,
   createSyntheticLiveToolTracker,
 } from './-send-stream-live-tools'
+import { resolveDateTimeTruth } from '../../server/datetime-truth-guard'
+import {
+  buildDeterministicClockRouteTrace,
+  buildGatewayRouteTrace,
+} from '../../server/brain-route-trace'
 import type {OpenAICompatContentPart, OpenAICompatMessage} from '../../server/openai-compat-api';
 // Claude agent runs can take 5+ minutes with complex tool chains
 const SEND_STREAM_RUN_TIMEOUT_MS = 600_000
@@ -550,6 +555,16 @@ export const Route = createFileRoute('/api/send-stream')({
                   sessionKey: portableSessionKey,
                   friendlyId: portableFriendlyId,
                 })
+                sendEvent(
+                  'route_trace',
+                  buildGatewayRouteTrace({
+                    sessionId: portableFriendlyId,
+                    messageId: runId,
+                    routeType: chatMode,
+                    routeReason:
+                      'Portable/local provider route is active, but downstream brain metadata is not exposed by the current API.',
+                  }),
+                )
                 lastActivity = 'Processing your message...'
 
                 try {
@@ -926,6 +941,65 @@ export const Route = createFileRoute('/api/send-stream')({
                 }
               }
 
+              const dateTimeTruth = resolveDateTimeTruth(message)
+              if (dateTimeTruth) {
+                const runId = crypto.randomUUID()
+                activeRunId = runId
+                activeRunSessionKey = sessionKey
+                registerActiveSendRun(runId)
+                persistRunStarted(runId, sessionKey, resolvedFriendlyId || sessionKey)
+                sendEvent('started', {
+                  runId,
+                  sessionKey,
+                  friendlyId: resolvedFriendlyId || sessionKey,
+                })
+                const routeTrace = buildDeterministicClockRouteTrace({
+                  sessionId: resolvedFriendlyId || sessionKey,
+                  messageId: runId,
+                })
+                sendEvent('route_trace', routeTrace)
+                sendEvent('message', {
+                  message: {
+                    id: crypto.randomUUID(),
+                    role: 'assistant',
+                    content: [],
+                  },
+                  sessionKey,
+                  runId,
+                })
+                persistActiveRun((runSessionKey, activeId) =>
+                  appendRunText(runSessionKey, activeId, dateTimeTruth.answer, {
+                    replace: true,
+                  }),
+                )
+                sendEvent('chunk', {
+                  text: dateTimeTruth.answer,
+                  fullReplace: true,
+                  sessionKey,
+                  runId,
+                  source: dateTimeTruth.source,
+                  timezone: dateTimeTruth.timezone,
+                  modelBypassed: dateTimeTruth.modelBypassed,
+                  routeTrace,
+                })
+                persistActiveRun((runSessionKey, activeId) =>
+                  markRunStatus(runSessionKey, activeId, 'complete'),
+                )
+                sendEvent('done', {
+                  state: 'complete',
+                  sessionKey,
+                  runId,
+                  source: dateTimeTruth.source,
+                  routeTrace,
+                  message: {
+                    role: 'assistant',
+                    content: [{ type: 'text', text: dateTimeTruth.answer }],
+                  },
+                })
+                closeStream()
+                return
+              }
+
               let startedSent = false
               // In enhanced mode, the HTTP stream response delivers all events
               // directly to useStreamingMessage. Skip publishChatEvent to prevent
@@ -1051,6 +1125,14 @@ export const Route = createFileRoute('/api/send-stream')({
                         sessionKey: sessionKeyFromEvent,
                         friendlyId: sessionKeyFromEvent,
                       })
+                      sendEvent(
+                        'route_trace',
+                        buildGatewayRouteTrace({
+                          sessionId: sessionKeyFromEvent,
+                          messageId: runId,
+                          routeType: chatMode,
+                        }),
+                      )
                       lastActivity = 'Processing your message...'
                     }
 
