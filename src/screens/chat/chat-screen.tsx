@@ -154,6 +154,12 @@ type BrainRouteTrace = {
   session_id: string
   timestamp: string
   model_bypassed?: boolean
+  provider?: string
+  cost_status?: string
+  proof?: string
+  dashboard_available?: boolean
+  gateway_health?: boolean
+  chat_ready?: boolean
 }
 
 function BrainRoutePanel({ trace }: { trace: BrainRouteTrace }) {
@@ -186,6 +192,10 @@ function BrainRoutePanel({ trace }: { trace: BrainRouteTrace }) {
             <div className="font-medium">{trace.gateway || 'unknown'}</div>
           </div>
           <div>
+            <div className="opacity-65">Provider</div>
+            <div className="font-medium">{trace.provider || 'unknown'}</div>
+          </div>
+          <div>
             <div className="opacity-65">Route type</div>
             <div className="font-medium">{trace.route_type || 'unknown'}</div>
           </div>
@@ -201,7 +211,13 @@ function BrainRoutePanel({ trace }: { trace: BrainRouteTrace }) {
           </div>
           <div>
             <div className="opacity-65">Source / proof</div>
-            <div className="font-medium">{trace.source || 'not_exposed'}</div>
+            <div className="font-medium">
+              {trace.source || trace.proof || 'not_exposed'}
+            </div>
+          </div>
+          <div>
+            <div className="opacity-65">Cost status</div>
+            <div className="font-medium">{trace.cost_status || 'unknown'}</div>
           </div>
           <div>
             <div className="opacity-65">Worker</div>
@@ -1182,6 +1198,9 @@ export function ChatScreen({
       message_id: null,
       session_id: brainRouteSessionId,
       timestamp: new Date().toISOString(),
+      provider: 'unknown',
+      cost_status: 'UNKNOWN',
+      proof: 'not_exposed',
     } satisfies BrainRouteTrace
 
   // Ref so sendMessage can always read latest thinkingLevel without being in deps

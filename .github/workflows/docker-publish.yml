@@ -52,6 +52,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=brain-route-ux-20260614,enable=${{ github.ref == 'refs/heads/codex/brain-route-ux-20260614' }}
+            type=raw,value=route-metadata-exposure-20260615,enable=${{ github.ref == 'refs/heads/codex/route-metadata-exposure-20260615' }}
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
             type=ref,event=tag
